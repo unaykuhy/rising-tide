@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rising Tide — build above the flood</title>
+<style>
+  :root {
+    --ink: #eafaf9;
+    --muted: #a7cbd0;
+    --cyan: #69f2ff;
+    --sand: #ffd9a0;
+    --deep: rgba(5, 30, 40, 0.74);
+    --line: rgba(105, 242, 255, 0.28);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1a20; }
+  body { font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+  #game {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    object-fit: contain; background: #0a1a20; touch-action: none; cursor: crosshair;
+  }
+  #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
+
+  /* Status panel */
+  #status {
+    position: absolute; top: 22px; left: 22px; width: 306px; padding: 14px 16px 13px;
+    background: linear-gradient(160deg, rgba(8, 40, 52, 0.86), rgba(5, 26, 36, 0.72));
+    border: 1px solid var(--line); border-left: 3px solid var(--cyan); border-radius: 4px 12px 12px 4px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 11px; letter-spacing: 0.28em; color: var(--muted); font-weight: 600;
+  }
+  .brand i {
+    width: 8px; height: 8px; transform: rotate(45deg); background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan); border-radius: 1px;
+  }
+  .waveline { display: flex; align-items: baseline; justify-content: space-between; margin-top: 9px; }
+  #wave { font-size: 23px; font-weight: 700; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+  #next { font-size: 11.5px; color: var(--sand); letter-spacing: 0.05em; }
+  #tidebar {
+    position: relative; height: 6px; margin-top: 8px; background: rgba(255,255,255,0.12);
+    border-radius: 3px; overflow: hidden;
+  }
+  #tidefill {
+    display: block; height: 100%; width: 0%; border-radius: 3px;
+    background: linear-gradient(90deg, #48c8e8, #69f2ff);
+    box-shadow: 0 0 12px rgba(105, 242, 255, 0.7);
+    transition: width 0.4s ease;
+  }
+  .readouts {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 11px;
+    font-size: 11px; letter-spacing: 0.13em; color: var(--muted);
+  }
+  .readouts div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .readouts b { font-size: 14.5px; letter-spacing: 0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .readouts .score { grid-column: 1 / -1; margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(105,242,255,0.18); }
+  .readouts .score b { color: var(--sand); font-size: 17px; }
+
+  /* Centre message */
+  #banner {
+    position: absolute; top: 92px; left: 50%; transform: translateX(-50%);
+    padding: 8px 20px; border-radius: 3px; background: rgba(4, 26, 34, 0.62);
+    border-top: 1px solid rgba(105, 242, 255, 0.5); border-bottom: 1px solid rgba(105, 242, 255, 0.5);
+    font-size: 19px; font-weight: 600; letter-spacing: 0.08em; text-align: center;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); white-space: nowrap; opacity: 0;
+    transition: opacity 0.18s ease;
+  }
+  #banner.show { opacity: 1; }
+
+  /* Crosshair */
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; transform: translate(-50%, -50%); opacity: 0.9; }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255,255,255,0.9); box-shadow: 0 0 4px rgba(0,0,0,0.8);
+  }
+  #crosshair::before { left: 9px; top: 2px; width: 2px; height: 16px; }
+  #crosshair::after { top: 9px; left: 2px; height: 2px; width: 16px; }
+
+  /* Objective */
+  #objective {
+    position: absolute; right: 22px; top: 22px; max-width: 290px; padding: 10px 14px;
+    background: var(--deep); border: 1px solid var(--line); border-radius: 10px;
+    font-size: 12px; line-height: 1.5; color: var(--muted);
+  }
+  #objective span { display: block; font-size: 9.5px; letter-spacing: 0.3em; color: var(--cyan); margin-bottom: 3px; }
+  #objective p { margin: 0; color: var(--ink); }
+
+  /* Hotbar */
+  #hotbar {
+    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 8px; align-items: flex-end;
+  }
+  .slot {
+    position: relative; width: 62px; height: 62px; padding: 8px;
+    background: rgba(5, 28, 38, 0.78); border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 8px; display: flex; align-items: flex-end; justify-content: center;
+    transition: transform 0.12s ease, border-color 0.12s ease;
+  }
+  .slot .swatch {
+    position: absolute; inset: 10px; border-radius: 3px;
+    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35), inset 0 8px 12px rgba(255,255,255,0.14);
+  }
+  .slot .key {
+    position: absolute; top: 3px; left: 6px; font-size: 9.5px; color: var(--muted);
+    font-weight: 700; letter-spacing: 0.05em;
+  }
+  .slot.sel {
+    transform: translateY(-6px); border-color: var(--cyan);
+    box-shadow: 0 0 0 1px rgba(105,242,255,0.5), 0 8px 22px rgba(0,0,0,0.35);
+  }
+  #held-name {
+    position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+    font-size: 11px; letter-spacing: 0.18em; color: var(--ink); text-shadow: 0 1px 4px #000;
+  }
+
+  /* Controls strip */
+  #controls {
+    position: absolute; left: 22px; bottom: 24px; font-size: 10.5px; line-height: 1.8;
+    color: rgba(214, 240, 242, 0.72); letter-spacing: 0.06em; text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+  }
+  #controls b { color: var(--ink); font-weight: 600; }
+
+  /* Underwater tint */
+  #tint {
+    position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s ease;
+    background: radial-gradient(ellipse at center, rgba(12, 92, 116, 0.18), rgba(4, 42, 58, 0.62));
+  }
+  #tint.on { opacity: 1; }
+
+  /* Overlay screens */
+  #overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    padding: 40px; opacity: 0; transition: opacity 0.2s ease;
+  }
+  #overlay.show { opacity: 1; }
+  #overlay[data-mode="won"], #overlay[data-mode="lost"] { align-items: flex-end; padding-bottom: 54px; }
+  #card {
+    width: 660px; max-width: 92vw; padding: 26px 30px 22px; text-align: left;
+    background: linear-gradient(165deg, rgba(6, 34, 44, 0.94), rgba(4, 22, 30, 0.9));
+    border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  }
+  #overlay[data-mode="title"] #card { width: 720px; text-align: center; }
+  #eyebrow { margin: 0 0 6px; font-size: 10.5px; letter-spacing: 0.34em; color: var(--cyan); font-weight: 700; }
+  #overlay-title { margin: 0; font-size: 46px; line-height: 1.02; letter-spacing: 0.02em; }
+  #overlay[data-mode="title"] #overlay-title { font-size: 62px; letter-spacing: 0.08em; }
+  #overlay-body { margin: 12px 0 0; font-size: 14px; line-height: 1.65; color: #cfe8ea; white-space: pre-line; }
+  #overlay[data-mode="title"] #overlay-body { font-size: 14.5px; }
+  #overlay-hint {
+    margin: 18px 0 0; padding-top: 12px; border-top: 1px solid rgba(105,242,255,0.18);
+    font-size: 12px; letter-spacing: 0.12em; color: var(--sand); font-weight: 600;
+  }
+  #overlay[data-mode="title"] #overlay-hint { font-size: 13px; letter-spacing: 0.18em; }
+  /* Screenshot scenes are painted at once, so no CSS transition may be caught halfway. */
+  html.shot *, html.shot *::before, html.shot *::after {
+    transition: none !important; animation: none !important;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" aria-label="Rising Tide: a voxel island world against a rising sea"></canvas>
+
+<div id="hud">
+  <section id="status" aria-label="Tide status">
+    <div class="brand"><i></i>RISING TIDE</div>
+    <div class="waveline"><strong id="wave">WAVE 1/5</strong><span id="next">next wave 60s</span></div>
+    <div id="tidebar"><i id="tidefill"></i></div>
+    <div class="readouts">
+      <div><span>SEA LEVEL</span><b id="water">3</b></div>
+      <div><span>TOWER</span><b id="height">0/20</b></div>
+      <div><span>CRYSTALS</span><b id="crystals">0/3</b></div>
+      <div><span>BLOCKS</span><b id="blocks">0</b></div>
+      <div class="score"><span>SCORE</span><b id="score">0</b></div>
+    </div>
+  </section>
+
+  <div id="banner"></div>
+  <div id="crosshair"></div>
+
+  <div id="objective">
+    <span>NEXT</span>
+    <p id="objective-text">Collect 3 Tide Crystals</p>
+  </div>
+
+  <div id="hotbar"></div>
+  <div id="controls">
+    <b>WASD</b> walk · <b>Space</b> jump / swim up · <b>Shift</b> dive<br>
+    <b>Left click</b> mine · <b>Right click</b> place · <b>1–5</b> blocks · <b>P</b> pause
+  </div>
+
+  <div id="tint"></div>
+
+  <div id="overlay" data-mode="title">
+    <div id="card">
+      <p id="eyebrow"></p>
+      <h1 id="overlay-title"></h1>
+      <p id="overlay-body"></p>
+      <p id="overlay-hint"></p>
+    </div>
+  </div>
+</div>
+
+<script src="./vendor/three.min.js"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

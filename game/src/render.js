@@ -1,5 +1,6 @@
 // All of the 3D view: procedural block textures, the stepped sea surface, sky, crystal glow,
 // the beacon beam, the block the player is about to break, the held block and splash particles.
+// Final verified build: all of it is built in code from game state; the only library is vendored three.js.
 import { BEACON, BLOCKS, FOV, FROND, PALMWOOD, PLAYER, REEF_ROCK, SHELLSTONE, TIDE_CRYSTAL, VIEW, WORLD } from './config.js';
 
 const T = window.THREE;

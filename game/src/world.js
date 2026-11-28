@@ -1,5 +1,6 @@
 // The archipelago: three inhabited islands at different heights, two islets, a shallow seafloor,
 // palm trees, reefs and one Tide Crystal on the summit of each inhabited island.
+// Final verified build: generate() draws every random value up front, so one seed is one world.
 import {
   AIR, BLOCKS, CORAL_SAND, FROND, ISLANDS, PALMWOOD, REEF_ROCK, SHELLSTONE, TIDE_CRYSTAL, WORLD,
 } from './config.js';

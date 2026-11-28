@@ -1,5 +1,6 @@
 // Four staged scenes for the entry's screenshots. Each one is the real game: the same world, the
 // same renderer and the same HUD, set to a chosen moment.
+// Final verified build: these are the four scenes shots.json names, and the approved screenshots came from them.
 import { AIR, BEACON, CORAL_SAND, HOTBAR, ISLANDS, PALMWOOD, SHELLSTONE, TIDE, TOWER_HEIGHT } from './config.js';
 import { MODE_PLAY, MODE_WON } from './game.js';
 

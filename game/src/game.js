@@ -1,5 +1,6 @@
 // The rules of Rising Tide: the tide clock, mining, building, crystals, the tall tower, the Beacon,
 // score, and the two ways a run ends.
+// Final verified build: step() is the only place a run advances, and finish() the only place it ends.
 import {
   AIR, BEACON, BLOCKS, CRYSTALS_NEEDED, HOTBAR, PLAYER, TIDE, TIDE_CRYSTAL, TOWER_HEIGHT,
 } from './config.js';

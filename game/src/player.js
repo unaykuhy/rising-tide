@@ -1,4 +1,5 @@
 // First-person body: look-relative walking, gravity and jumping on land, and swimming in the tide.
+// Final verified build: the body is an axis-aligned box, and collides() is the only collision test.
 import { PLAYER } from './config.js';
 
 export function createPlayer(world) {

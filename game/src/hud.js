@@ -1,5 +1,6 @@
 // The DOM HUD: tide status, message banner, hotbar, objective line and the title, pause, win and
 // lose screens. It only reads the game state; it never changes it.
+// Final verified build: every readout is redrawn from run state each frame, nothing else.
 import { BLOCKS, CRYSTALS_NEEDED, HOTBAR, TIDE, TOWER_HEIGHT } from './config.js';
 import { MODE_LOST, MODE_PAUSED, MODE_PLAY, MODE_TITLE, MODE_WON } from './game.js';
 

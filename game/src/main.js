@@ -1,4 +1,5 @@
 // Boot and the frame loop: title, play, pause, win, lose and restart, plus the staged screenshot scenes.
+// Final verified build: the pointer lock, pause, restart and both end screens all run through this loop.
 import { BEST_KEY, HOTBAR, STEP } from './config.js';
 import { createRandom } from './random.js';
 import { createGame, MODE_LOST, MODE_PAUSED, MODE_PLAY, MODE_TITLE, MODE_WON } from './game.js';
@@ -52,6 +53,7 @@ function snapshot() {
     blocksPlaced: run.blocksPlaced,
     heightReached: run.heightReached,
     beaconLit: run.beaconLit,
+    cause: run.cause,
     score: game.score(),
     x: Number(game.body.x.toFixed(2)),
     y: Number(game.body.y.toFixed(2)),

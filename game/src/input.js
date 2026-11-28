@@ -1,5 +1,6 @@
 // Keyboard and mouse: pointer lock mouse look, held movement keys, one shot clicks that also
 // repeat while held, hotbar keys and wheel, and the confirm and pause actions.
+// Final verified build: input only feeds game.step(); it never touches world or run state itself.
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
 

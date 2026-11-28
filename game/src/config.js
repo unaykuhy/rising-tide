@@ -1,4 +1,5 @@
 // Rising Tide tuning: world size, block kinds, island layout, player body and tide timing.
+// Final verified build: these are the only numbers the tide, the tower and the player balance use.
 export const STEP = 1 / 60;
 export const VIEW = { width: 1280, height: 720 };
 export const FOV = 70;

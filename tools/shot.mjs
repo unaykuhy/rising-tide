@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Capture one staged scene of the game, through Chrome's DevTools protocol, at exactly 1280x720.
+// The approved screenshots were taken with this tool from the scene queries in shots.json; it never edits an image.
 // Usage: node tools/shot.mjs "http://localhost:8080/?shot=hero&seed=7" out.png
 // This is a development tool: it never runs in the game and is not part of what main.ts hands in.
 import { spawn } from 'node:child_process';

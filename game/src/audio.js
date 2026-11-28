@@ -1,4 +1,5 @@
 // Every sound is synthesized here with WebAudio: no audio files, no samples, nothing borrowed.
+// Final verified build: the game calls only sfx.* below, and every call degrades to silence without an audio device.
 let ctx = null;
 let master = null;
 

@@ -466,6 +466,7 @@ try {
     s = await waitFor((v) => v.mode !== 'play', 5000, 'end of wave 5');
     log(`  end of wave 5: mode ${s.mode}, cause "${s.cause}"`);
     check('survived all 5 waves and won', s.mode === 'won', `mode=${s.mode}, wave=${s.wave}, water=${s.waterLevel}, cause="${s.cause}"`);
+    check('the win names its cause', typeof s.cause === 'string' && s.cause.length > 0, `cause="${s.cause}"`);
     const won = await overlay();
     check('win screen is shown', won.mode === 'won' && won.text.length > 0, JSON.stringify(won));
     await shot('win-screen');

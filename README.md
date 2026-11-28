@@ -40,6 +40,14 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 `main.ts` copies `game/` and `screenshots/` and writes `dossier.json`; two runs write
 identical bytes.
 
+## Verify
+
+`node tools/playtest.mjs probe` (walk, look, mine, place, swim, a wave, pause),
+`node tools/playtest.mjs win` (three crystals, a 20 block tower, the Beacon, all five waves,
+restart) and `node tools/playtest.mjs lose` (drowning, and wave 5 ending without a Beacon) drive
+the real game in headless Chrome against `node serve.ts`. `node tools/shot.mjs` takes one staged
+frame from the scene queries in `shots.json`.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

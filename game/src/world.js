@@ -1,213 +1,240 @@
-// The archipelago: three inhabited islands at different heights, two islets, a shallow seafloor,
-// palm trees, reefs and one Tide Crystal on the summit of each inhabited island.
-// Final verified build: generate() draws every random value up front, so one seed is one world.
-import {
-  AIR, BLOCKS, CORAL_SAND, FROND, ISLANDS, PALMWOOD, REEF_ROCK, SHELLSTONE, TIDE_CRYSTAL, WORLD,
-} from './config.js';
+// The voxel archipelago: generation, block storage, raycasting and the
+// three Tide Crystals that wait on the island summits.
 
-const CRYSTAL_ISLANDS = 3;
+import { WORLD, ISLANDS, BLOCKS } from './config.js';
+import { Random, valueNoise2 } from './random.js';
 
-export function createWorld(random) {
-  const W = WORLD.width, H = WORLD.height, D = WORLD.depth;
-  const cells = new Uint8Array(W * H * D);
-  const noise = new Float32Array(W * D);
-  const crystals = [];
-  let revision = 0;
+const AIR = 0;
+const SAND = 1;
+const PALM = 2;
+const REEF = 3;
+const SHELL = 4;
+const CRYSTAL = 5;
+const FROND = 6;
+const BEACON = 7;
 
-  const idx = (x, y, z) => (y * D + z) * W + x;
-  const inside = (x, y, z) => x >= 0 && y >= 0 && z >= 0 && x < W && y < H && z < D;
-  // Outside the world is solid on the sides and below, open sky above: the player stays inside.
-  const get = (x, y, z) => (y >= H ? AIR : inside(x, y, z) ? cells[idx(x, y, z)] : 1);
-  const solid = (x, y, z) => {
-    const block = BLOCKS[get(x, y, z)];
-    return block ? block.solid : true;
-  };
-  const set = (x, y, z, id) => {
-    if (!inside(x, y, z)) return false;
-    cells[idx(x, y, z)] = id;
-    revision += 1;
+const smoothstep = (a, b, t) => {
+  const x = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return x * x * (3 - 2 * x);
+};
+
+export class World {
+  constructor(seed = WORLD.seed) {
+    this.size = WORLD.size;
+    this.height = WORLD.height;
+    this.seed = seed;
+    this.blocks = new Uint8Array(this.size * this.size * this.height);
+    this.crystals = [];
+    this.palms = [];
+    this.islandTops = {};
+    this.dirty = new Set();
+    this.generate();
+  }
+
+  index(x, y, z) {
+    return (y * this.size + z) * this.size + x;
+  }
+
+  inside(x, y, z) {
+    return x >= 0 && z >= 0 && y >= 0 &&
+      x < this.size && z < this.size && y < this.height;
+  }
+
+  get(x, y, z) {
+    if (!this.inside(x, y, z)) return AIR;
+    return this.blocks[this.index(x, y, z)];
+  }
+
+  isSolid(x, y, z) {
+    return this.get(x, y, z) !== AIR;
+  }
+
+  set(x, y, z, id) {
+    if (!this.inside(x, y, z)) return false;
+    this.blocks[this.index(x, y, z)] = id;
+    this.markDirty(x, z);
     return true;
-  };
-
-  function noiseAt(x, z) {
-    return noise[((z % D + D) % D) * W + ((x % W + W) % W)];
   }
 
-  // The tallest island surface at a column, from three overlapping island domes.
-  function heightAt(x, z) {
-    let height = 0;
-    for (const is of ISLANDS) {
-      const dx = x - is.cx, dz = z - is.cz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > is.r) continue;
-      const t = 1 - dist / is.r;
-      const wobble = (noiseAt(x, z) - 0.5) * (0.8 + 1.9 * t);
-      let h = is.base + (is.peak - is.base) * Math.pow(t, 0.75) + wobble;
-      if (dist < 2.4) h = is.peak; // a flat summit to crystal and build on
-      height = Math.max(height, Math.round(h));
+  markDirty(x, z) {
+    const cx = Math.floor(x / 16);
+    const cz = Math.floor(z / 16);
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        this.dirty.add(`${cx + dx},${cz + dz}`);
+      }
     }
-    return height;
   }
 
-  function topY(x, z) {
-    for (let y = H - 1; y >= 0; y--) if (solid(x, y, z)) return y;
-    return -1;
-  }
+  generate() {
+    const rnd = new Random(this.seed);
+    const noiseA = valueNoise2(this.seed + 101);
+    const noiseB = valueNoise2(this.seed + 707);
 
-  function generate() {
-    revision += 1;
-    cells.fill(AIR);
-    crystals.length = 0;
-    for (let i = 0; i < noise.length; i++) noise[i] = random();
-
-    // Seabed: a shallow reef floor under every open-water column, never a hole to fall through.
-    for (let z = 0; z < D; z++) {
-      for (let x = 0; x < W; x++) {
-        if (heightAt(x, z) > 0) continue;
-        const n = noiseAt(x, z);
-        set(x, 0, z, n > 0.24 ? REEF_ROCK : CORAL_SAND);
-        if (n > 0.58) set(x, 1, z, n > 0.82 ? SHELLSTONE : REEF_ROCK);
+    // Sea floor first: rolling reef rock with sand on the very top.
+    for (let z = 0; z < this.size; z++) {
+      for (let x = 0; x < this.size; x++) {
+        const n = noiseA(x * 0.055, z * 0.055) * 0.65 + noiseB(x * 0.13, z * 0.13) * 0.35;
+        const floor = 1 + Math.floor(n * 2.2);
+        for (let y = 0; y <= floor; y++) {
+          this.blocks[this.index(x, y, z)] = y === floor ? SAND : REEF;
+        }
       }
     }
 
-    // Island bodies: reef rock below, coral sand shores, shellstone summits.
-    for (const is of ISLANDS) {
-      const reach = Math.ceil(is.r) + 1;
-      for (let z = Math.floor(is.cz) - reach; z <= is.cz + reach; z++) {
-        for (let x = Math.floor(is.cx) - reach; x <= is.cx + reach; x++) {
-          if (!inside(x, 0, z)) continue;
-          const h = heightAt(x, z);
-          if (h <= 0) continue;
+    // Three islands, each a different height so the tide has something to say.
+    for (const island of ISLANDS) {
+      const coast = valueNoise2(this.seed + island.x * 7 + island.z * 13);
+      for (let z = 0; z < this.size; z++) {
+        for (let x = 0; x < this.size; x++) {
+          const dx = x - island.x;
+          const dz = z - island.z;
+          const dist = Math.sqrt(dx * dx + dz * dz);
+          const wobble = (coast(x * 0.09, z * 0.09) - 0.5) * 0.16;
+          const t = dist / island.radius + wobble;
+          if (t > 1.18) continue;
+          const fall = Math.pow(smoothstep(0.34, 1.12, t), 0.86);
+          let h = Math.round(island.top - fall * (island.top + 2));
+          if (t < 0.32) h = island.top;
+          h = Math.max(1, Math.min(this.height - 4, h));
           for (let y = 0; y <= h; y++) {
-            let id = REEF_ROCK;
-            if (y === h) id = h >= 7 ? SHELLSTONE : CORAL_SAND;
-            else if (y >= h - 2) id = h >= 9 ? SHELLSTONE : CORAL_SAND;
-            set(x, y, z, id);
+            let id = SHELL;
+            if (y > h - 2) id = SAND;
+            else if (y > h - 5) id = REEF;
+            else if (y <= 2) id = REEF;
+            this.blocks[this.index(x, y, z)] = id;
           }
         }
       }
+      this.islandTops[island.id] = island.top;
     }
 
-    // Reefs and shells out in the water, for depth in the view and something to swim over.
-    for (let i = 0; i < 22; i++) {
-      const cx = 2 + Math.floor(random() * (W - 4));
-      const cz = 2 + Math.floor(random() * (D - 4));
-      if (heightAt(cx, cz) > 0) continue;
-      const radius = 1 + Math.floor(random() * 2);
-      for (let dz = -radius; dz <= radius; dz++) {
-        for (let dx = -radius; dx <= radius; dx++) {
-          if (Math.hypot(dx, dz) > radius + 0.2) continue;
-          const x = cx + dx, z = cz + dz;
-          if (!inside(x, 0, z) || heightAt(x, z) > 0) continue;
-          const tall = Math.round(random() * 2);
-          for (let y = 1; y <= 1 + tall; y++) {
-            if (get(x, y, z) === AIR) set(x, y, z, random() < 0.22 ? SHELLSTONE : REEF_ROCK);
+    this.plantPalms(rnd, noiseA);
+    this.seedCrystals();
+  }
+
+  surfaceAt(x, z) {
+    for (let y = this.height - 1; y >= 0; y--) {
+      if (this.isSolid(x, y, z)) return y;
+    }
+    return 0;
+  }
+
+  plantPalms(rnd, noise) {
+    for (const island of ISLANDS) {
+      const wanted = island.id === 'crown' ? 4 : 7;
+      let planted = 0;
+      let guard = 0;
+      while (planted < wanted && guard++ < 240) {
+        const angle = rnd.next() * Math.PI * 2;
+        const radius = island.radius * (0.48 + rnd.next() * 0.34);
+        const x = Math.round(island.x + Math.cos(angle) * radius);
+        const z = Math.round(island.z + Math.sin(angle) * radius);
+        if (x < 3 || z < 3 || x > this.size - 4 || z > this.size - 4) continue;
+        const ground = this.surfaceAt(x, z);
+        if (ground < 2 || ground > island.top - 1) continue;
+        if (this.get(x, ground + 1, z) !== AIR) continue;
+        if (this.palmNear(x, z, 5)) continue;
+        const trunk = 4 + rnd.int(0, 2);
+        for (let i = 1; i <= trunk; i++) this.blocks[this.index(x, ground + i, z)] = PALM;
+        const topY = ground + trunk;
+        // A closed dome, so the canopy reads as one palm crown and no frond
+        // block floats away from the trunk.
+        for (let lx = -2; lx <= 2; lx++) {
+          for (let lz = -2; lz <= 2; lz++) {
+            const ring = Math.abs(lx) + Math.abs(lz);
+            if (ring > 2) continue;
+            if (ring === 2 && rnd.chance(0.45)) continue;
+            const ly = topY + (ring === 0 ? 1 : 0);
+            if (this.inside(x + lx, ly, z + lz) && this.get(x + lx, ly, z + lz) === AIR) {
+              this.blocks[this.index(x + lx, ly, z + lz)] = FROND;
+            }
           }
         }
-      }
-    }
-
-    // One Tide Crystal on each inhabited island's summit.
-    for (let i = 0; i < CRYSTAL_ISLANDS; i++) {
-      const is = ISLANDS[i];
-      const x = Math.round(is.cx), z = Math.round(is.cz);
-      const y = topY(x, z) + 1;
-      set(x, y, z, TIDE_CRYSTAL);
-      crystals.push({ x, y, z, island: is.name, collected: false });
-    }
-
-    // Palms: a straight trunk and a flat frond canopy, set back from the summit.
-    ISLANDS.forEach((is, islandIndex) => {
-      for (let p = 0; p < is.palms; p++) {
-        const angle = (p + 0.35 + random() * 0.3) * (Math.PI * 2) / Math.max(1, is.palms) + islandIndex;
-        const dist = is.r * (0.42 + random() * 0.22);
-        const x = Math.round(is.cx + Math.cos(angle) * dist);
-        const z = Math.round(is.cz + Math.sin(angle) * dist);
-        const ground = topY(x, z);
-        if (ground < 2 || ground > 11) continue;
-        const trunk = 4 + Math.floor(random() * 3);
-        for (let y = 1; y <= trunk; y++) set(x, ground + y, z, PALMWOOD);
-        const crown = ground + trunk + 1;
-        set(x, crown, z, FROND);
-        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) set(x + dx, crown, z + dz, FROND);
-        for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) set(x + dx, crown, z + dz, FROND);
-        for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) set(x + dx, crown, z + dz, FROND);
-      }
-    });
-
-    // A few shellstone pebbles on the beaches, and coral on the shallows.
-    for (const is of ISLANDS) {
-      for (let i = 0; i < 7; i++) {
-        const angle = random() * Math.PI * 2;
-        const dist = is.r * (0.55 + random() * 0.4);
-        const x = Math.round(is.cx + Math.cos(angle) * dist);
-        const z = Math.round(is.cz + Math.sin(angle) * dist);
-        const y = topY(x, z);
-        if (y < 1 || y > 9) continue;
-        if (get(x, y + 1, z) === AIR) set(x, y + 1, z, SHELLSTONE);
+        if (this.get(x, topY + 2, z) === AIR) {
+          this.blocks[this.index(x, topY + 2, z)] = FROND;
+        }
+        this.palms.push({ x, z, y: topY });
+        planted++;
       }
     }
   }
 
-  function dig(x, y, z) {
-    const id = get(x, y, z);
-    if (id === AIR) return AIR;
-    set(x, y, z, AIR);
-    return id;
+  palmNear(x, z, r) {
+    return this.palms.some((p) => Math.abs(p.x - x) < r && Math.abs(p.z - z) < r);
   }
 
-  function place(x, y, z, id) {
-    if (!inside(x, y, z) || get(x, y, z) !== AIR) return false;
-    return set(x, y, z, id);
+  seedCrystals() {
+    for (const island of ISLANDS) {
+      const x = island.x;
+      const z = island.z;
+      const top = this.surfaceAt(x, z);
+      this.blocks[this.index(x, top + 1, z)] = SHELL;
+      this.blocks[this.index(x, top + 2, z)] = CRYSTAL;
+      this.crystals.push({
+        x, y: top + 2, z,
+        island: island.id,
+        taken: false,
+      });
+    }
   }
 
-  // Voxel ray march (Amanatides & Woo) from the camera eye, for mining and placing.
-  function raycast(ox, oy, oz, dx, dy, dz, maxDist) {
-    let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
-    if (!inside(x, y, z) || solid(x, y, z)) return null;
-    const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
-    const dX = Math.abs(dx) < 1e-6 ? Infinity : Math.abs(1 / dx);
-    const dY = Math.abs(dy) < 1e-6 ? Infinity : Math.abs(1 / dy);
-    const dZ = Math.abs(dz) < 1e-6 ? Infinity : Math.abs(1 / dz);
-    let maxX = dX === Infinity ? Infinity : (dx > 0 ? x + 1 - ox : ox - x) * dX;
-    let maxY = dY === Infinity ? Infinity : (dy > 0 ? y + 1 - oy : oy - y) * dY;
-    let maxZ = dZ === Infinity ? Infinity : (dz > 0 ? z + 1 - oz : oz - z) * dZ;
-    let nx = 0, ny = 0, nz = 0;
-    let travel = 0;
-    for (let guard = 0; guard < 256; guard++) {
-      if (maxX < maxY && maxX < maxZ) {
-        x += stepX; travel = maxX; maxX += dX; nx = -stepX; ny = 0; nz = 0;
-      } else if (maxY < maxZ) {
-        y += stepY; travel = maxY; maxY += dY; ny = -stepY; nx = 0; nz = 0;
+  crystalAt(x, y, z) {
+    return this.crystals.find((c) => !c.taken && c.x === x && c.y === y && c.z === z) || null;
+  }
+
+  takeCrystal(crystal) {
+    if (!crystal || crystal.taken) return false;
+    crystal.taken = true;
+    this.set(crystal.x, crystal.y, crystal.z, AIR);
+    return true;
+  }
+
+  placeBeacon(x, y, z) {
+    return this.set(Math.floor(x), Math.floor(y), Math.floor(z), BEACON);
+  }
+
+  // Voxel DDA: the first solid block the crosshair meets.
+  raycast(origin, dir, maxDist) {
+    let x = Math.floor(origin[0]);
+    let y = Math.floor(origin[1]);
+    let z = Math.floor(origin[2]);
+    const stepX = dir[0] > 0 ? 1 : -1;
+    const stepY = dir[1] > 0 ? 1 : -1;
+    const stepZ = dir[2] > 0 ? 1 : -1;
+    const deltaX = Math.abs(1 / (dir[0] || 1e-9));
+    const deltaY = Math.abs(1 / (dir[1] || 1e-9));
+    const deltaZ = Math.abs(1 / (dir[2] || 1e-9));
+    let tMaxX = ((dir[0] > 0 ? x + 1 - origin[0] : origin[0] - x)) * deltaX;
+    let tMaxY = ((dir[1] > 0 ? y + 1 - origin[1] : origin[1] - y)) * deltaY;
+    let tMaxZ = ((dir[2] > 0 ? z + 1 - origin[2] : origin[2] - z)) * deltaZ;
+    let normal = [0, 0, 0];
+    let travelled = 0;
+
+    for (let i = 0; i < 160; i++) {
+      if (this.isSolid(x, y, z)) {
+        return { x, y, z, normal, distance: travelled, block: this.get(x, y, z) };
+      }
+      if (tMaxX < tMaxY && tMaxX < tMaxZ) {
+        x += stepX; travelled = tMaxX; tMaxX += deltaX; normal = [-stepX, 0, 0];
+      } else if (tMaxY < tMaxZ) {
+        y += stepY; travelled = tMaxY; tMaxY += deltaY; normal = [0, -stepY, 0];
       } else {
-        z += stepZ; travel = maxZ; maxZ += dZ; nz = -stepZ; nx = 0; ny = 0;
+        z += stepZ; travelled = tMaxZ; tMaxZ += deltaZ; normal = [0, 0, -stepZ];
       }
-      if (travel > maxDist) return null;
-      if (y >= H) return null;
-      if (solid(x, y, z)) return { x, y, z, nx, ny, nz, distance: travel };
+      if (travelled > maxDist) break;
     }
     return null;
   }
 
-  function spawnPoint() {
-    const is = ISLANDS[0];
-    const x = is.cx + 0.5, z = is.cz + 4.5;
-    const y = topY(Math.floor(x), Math.floor(z)) + 1.02;
-    const target = ISLANDS[2];
-    const yaw = Math.atan2(-(target.cx - x), -(target.cz - z));
-    return { x, y, z, yaw };
+  // A clear standing spot, used at spawn and by staged screenshots.
+  surfaceY(x, z) {
+    return this.surfaceAt(Math.floor(x), Math.floor(z)) + 1;
   }
 
-  function heightUnder(x, z) {
-    return topY(Math.floor(x), Math.floor(z)) + 1;
+  get blockNames() {
+    return BLOCKS.map((b) => (b ? b.name : 'Air'));
   }
-
-  generate();
-
-  return {
-    get, set, solid, dig, place, generate, raycast, topY, heightUnder, spawnPoint,
-    crystals, islands: ISLANDS,
-    width: W, height: H, depth: D,
-    get revision() { return revision; },
-  };
 }
+
+export { AIR, SAND, PALM, REEF, SHELL, CRYSTAL, FROND, BEACON };

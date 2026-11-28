@@ -1,98 +1,120 @@
-// Keyboard and mouse: pointer lock mouse look, held movement keys, one shot clicks that also
-// repeat while held, hotbar keys and wheel, and the confirm and pause actions.
-// Final verified build: input only feeds game.step(); it never touches world or run state itself.
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
+// Keyboard and mouse state, plus the pointer-lock handshake. Nothing here
+// knows about the game rules; it only reports what the player is doing.
 
-export function createInput(canvas) {
-  const keys = new Set();
-  const state = { yaw: 0, pitch: 0 };
-  const buttons = { left: false, right: false };
-  const pending = { left: false, right: false };
-  let actions = 0;
-  let selected = -1;
-  let locked = false;
-
-  function lock() {
-    if (locked) return;
-    const request = canvas.requestPointerLock?.();
-    if (request && typeof request.catch === 'function') request.catch(() => {});
+export class Input {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.keys = new Set();
+    this.pressed = new Set();
+    this.mouse = { dx: 0, dy: 0 };
+    this.buttons = new Set();
+    this.buttonsPressed = new Set();
+    this.wheel = 0;
+    this.locked = false;
+    this.onLockChange = null;
+    this.onKey = null;
+    this.sensitivity = 0.0022;
+    this.bind();
   }
 
-  canvas.addEventListener('click', () => lock());
-  document.addEventListener('pointerlockchange', () => {
-    locked = document.pointerLockElement === canvas;
-  });
-  document.addEventListener('mousemove', (event) => {
-    if (!locked) return;
-    state.yaw -= event.movementX * 0.0022;
-    state.pitch -= event.movementY * 0.0022;
-    state.pitch = Math.max(-1.38, Math.min(1.38, state.pitch));
-  });
-  window.addEventListener('keydown', (event) => {
-    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(event.code)) {
+  bind() {
+    window.addEventListener('keydown', (event) => {
+      if (event.code === 'Tab') event.preventDefault();
+      if (!this.keys.has(event.code)) this.pressed.add(event.code);
+      this.keys.add(event.code);
+      if (this.onKey) this.onKey(event.code);
+    });
+    window.addEventListener('keyup', (event) => {
+      this.keys.delete(event.code);
+    });
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.buttons.clear();
+    });
+    this.canvas.addEventListener('mousedown', (event) => {
+      if (!this.locked) return;
+      this.buttons.add(event.button);
+      this.buttonsPressed.add(event.button);
       event.preventDefault();
-    }
-    if (event.code === 'Enter') actions |= ACTION_CONFIRM;
-    if (event.code === 'KeyP' || event.code === 'Escape') actions |= ACTION_PAUSE;
-    if (/^Digit[1-5]$/.test(event.code)) selected = Number(event.code.slice(5)) - 1;
-    keys.add(event.code);
-  });
-  window.addEventListener('keyup', (event) => keys.delete(event.code));
-  window.addEventListener('blur', () => {
-    keys.clear();
-    buttons.left = false;
-    buttons.right = false;
-  });
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-  canvas.addEventListener('mousedown', (event) => {
-    if (event.button === 0) {
-      buttons.left = true;
-      pending.left = true;
-    } else if (event.button === 2) {
-      buttons.right = true;
-      pending.right = true;
-    }
-  });
-  window.addEventListener('mouseup', (event) => {
-    if (event.button === 0) buttons.left = false;
-    if (event.button === 2) buttons.right = false;
-  });
-  canvas.addEventListener('wheel', (event) => {
-    event.preventDefault();
-    const step = event.deltaY > 0 ? 1 : -1;
-    selected = ((selected < 0 ? 0 : selected) + step + 5) % 5;
-  }, { passive: false });
+    });
+    window.addEventListener('mouseup', (event) => {
+      this.buttons.delete(event.button);
+    });
+    window.addEventListener('mousemove', (event) => {
+      if (!this.locked) return;
+      this.mouse.dx += event.movementX || 0;
+      this.mouse.dy += event.movementY || 0;
+    });
+    window.addEventListener('wheel', (event) => {
+      this.wheel += Math.sign(event.deltaY);
+      event.preventDefault();
+    }, { passive: false });
+    this.canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+    document.addEventListener('pointerlockchange', () => {
+      this.locked = document.pointerLockElement === this.canvas;
+      if (!this.locked) {
+        // Losing the pointer (Esc, alt-tab) must not leave a key held down.
+        this.keys.clear();
+        this.buttons.clear();
+        this.mouse.dx = 0;
+        this.mouse.dy = 0;
+      }
+      if (this.onLockChange) this.onLockChange(this.locked);
+    });
+  }
 
-  return {
-    state,
-    lock,
-    isLocked: () => locked,
-    yaw: () => state.yaw,
-    pitch: () => state.pitch,
-    forward: () => keys.has('KeyW') || keys.has('ArrowUp'),
-    backward: () => keys.has('KeyS') || keys.has('ArrowDown'),
-    left: () => keys.has('KeyA') || keys.has('ArrowLeft'),
-    right: () => keys.has('KeyD') || keys.has('ArrowRight'),
-    jump: () => keys.has('Space'),
-    dive: () => keys.has('ShiftLeft') || keys.has('ShiftRight'),
-    digging: () => buttons.left,
-    placing: () => buttons.right,
-    takeClicks() {
-      const clicks = { dig: pending.left, place: pending.right };
-      pending.left = false;
-      pending.right = false;
-      return clicks;
-    },
-    takeSelected() {
-      const value = selected;
-      selected = -1;
-      return value;
-    },
-    takeActions() {
-      const value = actions;
-      actions = 0;
-      return value;
-    },
-  };
+  requestLock() {
+    if (this.canvas.requestPointerLock) {
+      const result = this.canvas.requestPointerLock();
+      if (result && result.catch) result.catch(() => {});
+    }
+  }
+
+  releaseLock() {
+    if (document.pointerLockElement) document.exitPointerLock();
+  }
+
+  down(code) {
+    return this.keys.has(code);
+  }
+
+  wasPressed(code) {
+    return this.pressed.has(code);
+  }
+
+  movement() {
+    return {
+      forward: this.down('KeyW') || this.down('ArrowUp'),
+      back: this.down('KeyS') || this.down('ArrowDown'),
+      left: this.down('KeyA') || this.down('ArrowLeft'),
+      right: this.down('KeyD') || this.down('ArrowRight'),
+      up: this.down('Space'),
+      down: this.down('ShiftLeft') || this.down('ShiftRight'),
+    };
+  }
+
+  takeLook() {
+    const dx = this.mouse.dx;
+    const dy = this.mouse.dy;
+    this.mouse.dx = 0;
+    this.mouse.dy = 0;
+    return { dx, dy };
+  }
+
+  takeButtons() {
+    const left = this.buttonsPressed.has(0);
+    const right = this.buttonsPressed.has(2);
+    this.buttonsPressed.clear();
+    return { left, right, heldLeft: this.buttons.has(0) };
+  }
+
+  takeWheel() {
+    const w = this.wheel;
+    this.wheel = 0;
+    return w;
+  }
+
+  endFrame() {
+    this.pressed.clear();
+  }
 }

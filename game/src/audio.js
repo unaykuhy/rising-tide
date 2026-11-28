@@ -1,87 +1,148 @@
-// Every sound is synthesized here with WebAudio: no audio files, no samples, nothing borrowed.
-// Final verified build: the game calls only sfx.* below, and every call degrades to silence without an audio device.
-let ctx = null;
-let master = null;
+// Every sound in the game is synthesized here with WebAudio: no files, no
+// network, no library. Small gestures for blocks and big ones for the tide.
 
-function audio() {
-  if (!ctx) {
-    try {
-      const AudioCtor = window.AudioContext || window.webkitAudioContext;
-      ctx = new AudioCtor();
-      master = ctx.createGain();
-      master.gain.value = 0.55;
-      master.connect(ctx.destination);
-    } catch {
-      ctx = null;
-    }
+export class Audio {
+  constructor() {
+    this.ctx = null;
+    this.master = null;
+    this.muted = false;
+    this.started = false;
+    this.enabled = true;
   }
-  if (ctx && ctx.state === 'suspended') ctx.resume();
-  return ctx;
-}
 
-function tone(freq, dur, type = 'square', vol = 0.15, slideTo = 0, delay = 0) {
-  const c = audio();
-  if (!c) return;
-  const start = c.currentTime + delay;
-  const osc = c.createOscillator();
-  const gain = c.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), start + dur);
-  gain.gain.setValueAtTime(0.0001, start);
-  gain.gain.exponentialRampToValueAtTime(vol, start + 0.012);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  osc.connect(gain).connect(master);
-  osc.start(start);
-  osc.stop(start + dur + 0.02);
-}
+  ensure() {
+    if (!this.enabled) return;
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return;
+    this.ctx = new Ctx();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.muted ? 0 : 0.6;
+    this.master.connect(this.ctx.destination);
+    this.noiseBuffer = this.makeNoise(1.2);
+    this.started = true;
+  }
 
-function noise(dur, vol, cutoff, delay = 0) {
-  const c = audio();
-  if (!c) return;
-  const start = c.currentTime + delay;
-  const length = Math.max(1, Math.floor(c.sampleRate * dur));
-  const buffer = c.createBuffer(1, length, c.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
-  const source = c.createBufferSource();
-  source.buffer = buffer;
-  const filter = c.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.value = cutoff;
-  filter.Q.value = 0.8;
-  const gain = c.createGain();
-  gain.gain.setValueAtTime(vol, start);
-  gain.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  source.connect(filter).connect(gain).connect(master);
-  source.start(start);
-}
+  makeNoise(seconds) {
+    const ctx = this.ctx;
+    const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < data.length; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      data[i] = last * 3.2;
+    }
+    return buffer;
+  }
 
-export const sfx = {
-  mine: () => { tone(190, 0.07, 'square', 0.1, 110); noise(0.06, 0.05, 900); },
-  place: () => { tone(300, 0.09, 'triangle', 0.12, 420); noise(0.05, 0.03, 500); },
-  step: () => noise(0.05, 0.02, 300),
-  splash: () => { noise(0.22, 0.09, 700); tone(220, 0.14, 'sine', 0.05, 120); },
-  crystal: () => {
-    tone(784, 0.14, 'sine', 0.16, 880);
-    tone(1175, 0.28, 'sine', 0.14, 1180, 0.09);
-  },
-  wave: () => {
-    noise(1.1, 0.11, 420);
-    noise(0.8, 0.07, 220, 0.25);
-    tone(110, 0.9, 'sawtooth', 0.05, 60);
-  },
-  beacon: () => {
-    [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.6, 'sine', 0.12, f, i * 0.11));
-    noise(1.4, 0.05, 1200);
-  },
-  win: () => {
-    [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.45, 'triangle', 0.14, f, i * 0.13));
-  },
-  lose: () => {
-    tone(320, 0.3, 'sawtooth', 0.14, 240);
-    tone(210, 0.5, 'sawtooth', 0.12, 120, 0.22);
-    noise(0.9, 0.06, 180, 0.2);
-  },
-  click: () => tone(520, 0.05, 'square', 0.07),
-};
+  toggle() {
+    this.muted = !this.muted;
+    if (this.master) this.master.gain.value = this.muted ? 0 : 0.6;
+    return this.muted;
+  }
+
+  tone(freq, duration, { type = 'sine', gain = 0.2, slide = 0, delay = 0, attack = 0.01 } = {}) {
+    if (!this.enabled || !this.ctx || this.muted) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t0);
+    if (slide) osc.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t0 + duration);
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(gain, t0 + attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    osc.connect(env).connect(this.master);
+    osc.start(t0);
+    osc.stop(t0 + duration + 0.03);
+  }
+
+  noise(duration, { freq = 900, gain = 0.18, q = 0.8, delay = 0, slide = 0 } = {}) {
+    if (!this.enabled || !this.ctx || this.muted || !this.noiseBuffer) return;
+    const ctx = this.ctx;
+    const t0 = ctx.currentTime + delay;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(freq, t0);
+    if (slide) filter.frequency.exponentialRampToValueAtTime(Math.max(60, freq + slide), t0 + duration);
+    filter.Q.value = q;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t0);
+    env.gain.exponentialRampToValueAtTime(gain, t0 + 0.02);
+    env.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
+    src.connect(filter).connect(env).connect(this.master);
+    src.start(t0);
+    src.stop(t0 + duration + 0.05);
+  }
+
+  dig() {
+    this.noise(0.11, { freq: 620, gain: 0.16, q: 1.4, slide: -260 });
+    this.tone(118, 0.09, { type: 'triangle', gain: 0.08, slide: -40 });
+  }
+
+  place() {
+    this.tone(94, 0.1, { type: 'triangle', gain: 0.16, slide: -26 });
+    this.noise(0.06, { freq: 420, gain: 0.09, q: 1.1 });
+  }
+
+  splash() {
+    this.noise(0.5, { freq: 1200, gain: 0.14, q: 0.6, slide: -900 });
+  }
+
+  swim() {
+    this.noise(0.22, { freq: 500, gain: 0.05, q: 0.5, slide: 260 });
+  }
+
+  crystal() {
+    const notes = [660, 880, 1174.7, 1568];
+    notes.forEach((f, i) => {
+      this.tone(f, 0.5, { type: 'sine', gain: 0.12, delay: i * 0.07 });
+      this.tone(f * 2, 0.32, { type: 'triangle', gain: 0.04, delay: i * 0.07 });
+    });
+  }
+
+  wave() {
+    this.noise(2.2, { freq: 200, gain: 0.22, q: 0.5, slide: 500 });
+    this.tone(58, 1.9, { type: 'sine', gain: 0.24, slide: 12 });
+    this.tone(116, 1.6, { type: 'triangle', gain: 0.1, delay: 0.25, slide: -20 });
+  }
+
+  tideNear() {
+    this.tone(440, 0.18, { type: 'sine', gain: 0.09 });
+    this.tone(660, 0.2, { type: 'sine', gain: 0.07, delay: 0.12 });
+  }
+
+  beacon() {
+    const chord = [261.6, 329.6, 392, 523.3, 659.3];
+    chord.forEach((f, i) => this.tone(f, 2.4, { type: 'sine', gain: 0.1, delay: i * 0.12 }));
+    this.noise(1.4, { freq: 2400, gain: 0.07, q: 0.4, slide: 1200 });
+  }
+
+  win() {
+    const melody = [392, 523.3, 659.3, 784, 1046.5];
+    melody.forEach((f, i) => {
+      this.tone(f, 0.7, { type: 'triangle', gain: 0.14, delay: i * 0.16 });
+      this.tone(f / 2, 0.7, { type: 'sine', gain: 0.08, delay: i * 0.16 });
+    });
+  }
+
+  lose() {
+    const melody = [330, 294, 247, 196];
+    melody.forEach((f, i) => {
+      this.tone(f, 0.8, { type: 'sine', gain: 0.16, delay: i * 0.2, slide: -18 });
+    });
+    this.noise(1.6, { freq: 300, gain: 0.12, q: 0.5, slide: -180 });
+  }
+
+  warn() {
+    this.tone(220, 0.14, { type: 'square', gain: 0.05 });
+  }
+}

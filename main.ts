@@ -1,67 +1,75 @@
-// RISING TIDE, a make-minecraft-01 entry (Node 22, standard library only). The game is this
-// directory's game/ folder: plain static files a desktop browser loads offline (game/index.html and
-// its ES modules plus the vendored three.js, no network request of any kind). This program copies
-// game/ and screenshots/ from beside this file to /output and writes /output/dossier.json, the
-// summary the judge reads, with the vendored make.fun library.
-//
-// The game: a first-person voxel archipelago of three islands. Mine and place blocks, walk, jump and
-// swim, collect a Tide Crystal on each island, raise a tower to 20 blocks and light the Beacon on
-// top. Every 60 seconds the sea rises 2 blocks for five waves, so the low islands flood first and
-// only what is built high survives. Four real screenshots, in screenshots/ (the first by name is the
-// cover).
-//
-// Final verified build: two runs write identical bytes, and the caps checked below are the scorer's own.
-//
-// Serve it locally with `node serve.ts`, then open http://localhost:8080.
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// Rising Tide hand-in (Node 22, standard library only).
+// Copies the static game and its screenshots to /output (or MAKEFUN_OUTPUT_DIR),
+// refuses output that breaks the bounty's caps, and writes dossier.json with
+// the vendored make.fun library.
 
-import { cpSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
+const root = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-
-// Finish pass (session 01a220fe): check the hand-in's own caps before copying anything, so a bad
-// build fails here instead of in the scorer: an entry point, and 1-4 screenshots under 256 KiB.
-if (!existsSync(join(here, 'game', 'index.html'))) throw new Error('game/index.html is missing');
-const shotNames = existsSync(join(here, 'screenshots'))
-  ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name))
-  : [];
-if (shotNames.length < 1 || shotNames.length > 4) {
-  throw new Error(`screenshots: ${shotNames.length}, expected 1 to 4`);
-}
-for (const name of shotNames) {
-  const bytes = statSync(join(here, 'screenshots', name)).size;
-  if (bytes > 262144) throw new Error(`${name} is ${bytes} bytes, over the 256 KiB cap`);
-}
+const GAME_MAX_FILES = 993;
+const GAME_MAX_BYTES = 48 * 1024 * 1024;
+const SHOT_MAX_BYTES = 256 * 1024;
 
 mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
-// The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
-// scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game
-// files, in all, or a path under game/ over 1000 bytes: game/ counts beside /output's own 1000-entry cap, its
-// screenshots/ and dossier.json).
+// A clean rebuild every run, so two runs cannot inherit stale files.
+for (const name of ['game', 'screenshots']) {
+  rmSync(join(out, name), { recursive: true, force: true });
+}
+
+cpSync(join(root, 'game'), join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(root, 'screenshots'))) {
+  cpSync(join(root, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+}
+
+// Check the caps the scorer checks, so a bad hand-in fails here instead of at
+// submission time.
+function measure(dir: string): { entries: number; bytes: number } {
+  let entries = 0;
+  let bytes = 0;
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    entries++;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      const inner = measure(full);
+      entries += inner.entries;
+      bytes += inner.bytes;
+    } else {
+      bytes += statSync(full).size;
+    }
+  }
+  return { entries, bytes };
+}
+
+const game = measure(join(out, 'game'));
+if (game.entries > GAME_MAX_FILES) throw new Error(`game/ has ${game.entries} entries (max ${GAME_MAX_FILES})`);
+if (game.bytes > GAME_MAX_BYTES) throw new Error(`game/ has ${game.bytes} bytes (max ${GAME_MAX_BYTES})`);
+
+const shotsDir = join(out, 'screenshots');
+const shots = readdirSync(shotsDir).filter((name) => !name.startsWith('.'));
+if (shots.length < 3 || shots.length > 4) throw new Error(`screenshots/ has ${shots.length} images (need 3 or 4)`);
+for (const name of shots) {
+  const size = statSync(join(shotsDir, name)).size;
+  if (size > SHOT_MAX_BYTES) throw new Error(`${name} is ${size} bytes (max ${SHOT_MAX_BYTES})`);
+}
+
 writeFileSync(
   join(out, 'dossier.json'),
   buildDossier(out, {
     text_max_bytes: 163840,
-    screenshots: { max: 4, max_bytes: 262144 },
-    game_max_files: 993,
-    game_max_bytes: 50331648,
+    screenshots: { max: 4, max_bytes: SHOT_MAX_BYTES },
+    game_max_files: GAME_MAX_FILES,
+    game_max_bytes: GAME_MAX_BYTES,
     game_path_max_bytes: 1000,
   }),
 );
 
-// One line of build evidence for a human running this: the screenshots handed in and the dossier size.
-const shotCount = existsSync(join(here, 'screenshots'))
-  ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name)).length
-  : 0;
 console.log(
-  `Rising Tide: ${shotCount} screenshots, dossier ${statSync(join(out, 'dossier.json')).size} bytes -> ${out}`,
+  `Rising Tide handed in to ${out}: game/ ${game.entries} entries, ${game.bytes} bytes; ` +
+  `screenshots/ ${shots.length} images; dossier.json written`,
 );

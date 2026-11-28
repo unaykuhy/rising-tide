@@ -1,66 +1,62 @@
-// Rising Tide tuning: world size, block kinds, island layout, player body and tide timing.
-// Final verified build: these are the only numbers the tide, the tower and the player balance use.
-export const STEP = 1 / 60;
-export const VIEW = { width: 1280, height: 720 };
-export const FOV = 70;
+// RISING TIDE — the tuning table for one five-minute run.
+// Every number the sea obeys lives here so the twist stays readable.
 
-export const WORLD = { width: 56, height: 44, depth: 56 };
-
-// Block kinds. Every one is an original name; nothing here comes from another game.
-export const AIR = 0;
-export const CORAL_SAND = 1;
-export const PALMWOOD = 2;
-export const REEF_ROCK = 3;
-export const SHELLSTONE = 4;
-export const TIDE_CRYSTAL = 5;
-export const BEACON = 6;
-export const FROND = 7;
-
-export const BLOCKS = [
-  { name: 'Air', color: 0x000000, solid: false },
-  { name: 'Coral Sand', color: 0xe9c79a, solid: true, english: 'sand' },
-  { name: 'Palmwood', color: 0x8a5a33, solid: true, english: 'wood' },
-  { name: 'Reef Rock', color: 0x5d7f76, solid: true, english: 'rock' },
-  { name: 'Shellstone', color: 0xdcd5c4, solid: true, english: 'shell' },
-  { name: 'Tide Crystal', color: 0x59f0ff, solid: true, glow: true, english: 'crystal' },
-  { name: 'Beacon', color: 0xffcc5a, solid: true, glow: true, english: 'beacon' },
-  { name: 'Palm Frond', color: 0x3f9c62, solid: true, english: 'frond' },
-];
-
-// The player's build palette. The Beacon is the last, and only lights on top of a 20 high tower.
-export const HOTBAR = [CORAL_SAND, PALMWOOD, REEF_ROCK, SHELLSTONE, BEACON];
-
-export const PLAYER = {
-  width: 0.6,
-  height: 1.75,
-  depth: 0.6,
-  eye: 1.62,
-  speed: 5.2,
-  jump: 8.4,
-  gravity: 24,
-  swimSpeed: 3.6,
-  swimUp: 3.0,
-  swimDown: 3.4,
-  swimSink: 0.8,
-  step: 1.02,
-  reach: 6.5,
-  breath: 1.4,
+export const WORLD = {
+  size: 112,          // blocks along x and z
+  height: 48,         // build ceiling of the voxel volume
+  seed: 7,            // fixed world seed; ?seed= changes it
 };
 
-// Five waves, one a minute, two blocks each. The surface starts at y=3 and ends at y=11.
-export const TIDE = { waves: 5, interval: 60, rise: 2, start: 3 };
+export const SEA = {
+  start: 4,           // water level (in blocks) when the run begins
+  rise: 2,            // blocks added at each wave boundary
+  waves: 5,           // waves in one run
+  waveSeconds: 60,    // length of a single wave
+  drownSeconds: 1.8,  // time with the head under before the run ends
+};
 
-export const CRYSTALS_NEEDED = 3;
-export const TOWER_HEIGHT = 20;
+export const PLAYER = {
+  width: 0.62,
+  height: 1.78,
+  eye: 1.62,
+  walk: 5.4,
+  swim: 3.6,
+  gravity: 26,
+  swimGravity: 7,
+  jump: 8.4,
+  swimUp: 4.2,
+  reach: 6.2,
+  placeCooldown: 0.14,
+};
 
-// Three inhabited islands at different heights, plus two small islets for the view.
-// peak is the y of the summit block; the tide at 11 covers the two lower islands by the last wave.
 export const ISLANDS = [
-  { name: 'Home', cx: 17, cz: 20, r: 11, base: 2, peak: 9, palms: 3 },
-  { name: 'Low', cx: 43, cz: 13, r: 9, base: 1, peak: 6, palms: 2 },
-  { name: 'High', cx: 33, cz: 42, r: 11, base: 3, peak: 10, palms: 3 },
-  { name: 'Islet', cx: 8, cz: 40, r: 4, base: 1, peak: 5, palms: 1 },
-  { name: 'Islet', cx: 30, cz: 30, r: 3.2, base: 1, peak: 4, palms: 0 },
+  { id: 'shallows', name: 'Shallows', x: 32, z: 82, radius: 16, top: 5,  tint: '#ead9a8' },
+  { id: 'reefback', name: 'Reefback', x: 83, z: 64, radius: 13, top: 11, tint: '#d8cfae' },
+  { id: 'crown',    name: 'Crown',    x: 56, z: 24, radius: 11, top: 16, tint: '#cfc9b4' },
 ];
 
-export const BEST_KEY = 'rising-tide-best';
+// Six block kinds, all our own. The terrain generator paints with the first
+// five; the sixth is the mast the player lights at the end.
+export const BLOCKS = [
+  null,
+  { id: 1, key: 'sand',   name: 'Coral Sand', color: '#ead9a8', build: true },
+  { id: 2, key: 'palm',   name: 'Palmwood',   color: '#8a5b3c', build: true },
+  { id: 3, key: 'reef',   name: 'Reef Rock',  color: '#48655f', build: true },
+  { id: 4, key: 'shell',  name: 'Shellstone', color: '#cfc9b4', build: true },
+  { id: 5, key: 'crystal',name: 'Tide Crystal', color: '#5ff2df', glow: true },
+  { id: 6, key: 'frond',  name: 'Palm Frond', color: '#3f8a4c' },
+  { id: 7, key: 'beacon', name: 'Beacon',     color: '#ffd479', glow: true },
+];
+
+export const HOTBAR = [1, 2, 3, 4];
+
+export const COLORS = {
+  skyTop: [0.055, 0.31, 0.42],
+  skyHorizon: [0.68, 0.88, 0.84],
+  fog: [0.62, 0.83, 0.81],
+  waterDeep: [0.02, 0.2, 0.29],
+  waterShallow: [0.05, 0.46, 0.49],
+  sun: [1.0, 0.95, 0.82],
+};
+
+export const TOWER_TARGET = 20;

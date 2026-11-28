@@ -1,210 +1,228 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-<!-- The entry point: the HUD and overlay markup live here, the ES modules under src/ draw the 3D view.
-     Every script, style and texture this page uses is a file inside game/; nothing is fetched from the network. -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rising Tide — build above the flood</title>
+<link rel="icon" href="data:,">
+<title>RISING TIDE — a voxel archipelago against the sea</title>
 <style>
   :root {
-    --ink: #eafaf9;
-    --muted: #a7cbd0;
-    --cyan: #69f2ff;
-    --sand: #ffd9a0;
-    --deep: rgba(5, 30, 40, 0.74);
-    --line: rgba(105, 242, 255, 0.28);
+    --ink: #f3f7f2;
+    --deep: #062c33;
+    --teal: #23b6a4;
+    --sand: #eedca6;
+    --coral: #ff8a5c;
+    --glass: rgba(5, 34, 42, 0.72);
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #0a1a20; }
-  body { font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
-  #game {
-    position: fixed; inset: 0; width: 100%; height: 100%; display: block;
-    object-fit: contain; background: #0a1a20; touch-action: none; cursor: crosshair;
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #08242c; }
+  body {
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    color: var(--ink);
+    user-select: none;
+    -webkit-user-select: none;
   }
-  #hud { position: fixed; inset: 0; pointer-events: none; user-select: none; }
-
-  /* Status panel */
-  #status {
-    position: absolute; top: 22px; left: 22px; width: 306px; padding: 14px 16px 13px;
-    background: linear-gradient(160deg, rgba(8, 40, 52, 0.86), rgba(5, 26, 36, 0.72));
-    border: 1px solid var(--line); border-left: 3px solid var(--cyan); border-radius: 4px 12px 12px 4px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(2, 18, 24, 0.45) 100%);
   }
-  .brand {
-    display: flex; align-items: center; gap: 8px;
-    font-size: 11px; letter-spacing: 0.28em; color: var(--muted); font-weight: 600;
+  #tint {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0;
+    background: linear-gradient(180deg, rgba(20, 120, 140, 0.35), rgba(2, 40, 60, 0.55));
+    transition: opacity 0.35s ease;
   }
-  .brand i {
-    width: 8px; height: 8px; transform: rotate(45deg); background: var(--cyan);
-    box-shadow: 0 0 10px var(--cyan); border-radius: 1px;
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  .panel {
+    position: absolute; background: var(--glass);
+    border: 1px solid rgba(120, 226, 210, 0.28);
+    border-radius: 10px; padding: 10px 14px;
+    backdrop-filter: blur(3px);
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.25);
   }
-  .waveline { display: flex; align-items: baseline; justify-content: space-between; margin-top: 9px; }
-  #wave { font-size: 23px; font-weight: 700; letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
-  #next { font-size: 11.5px; color: var(--sand); letter-spacing: 0.05em; }
-  #tidebar {
-    position: relative; height: 6px; margin-top: 8px; background: rgba(255,255,255,0.12);
-    border-radius: 3px; overflow: hidden;
+  #vitals { top: 16px; left: 16px; min-width: 208px; }
+  #vitals .line { display: flex; justify-content: space-between; gap: 18px; font-size: 13px; line-height: 1.55; letter-spacing: 0.03em; }
+  #vitals .line b { font-weight: 700; color: #b9ffe9; font-variant-numeric: tabular-nums; }
+  #vitals .big {
+    font-size: 26px; font-weight: 800; letter-spacing: 0.08em;
+    margin: 0 0 6px; color: #d8fff6; text-shadow: 0 0 14px rgba(54, 220, 196, 0.55);
   }
-  #tidefill {
-    display: block; height: 100%; width: 0%; border-radius: 3px;
-    background: linear-gradient(90deg, #48c8e8, #69f2ff);
-    box-shadow: 0 0 12px rgba(105, 242, 255, 0.7);
-    transition: width 0.4s ease;
-  }
-  .readouts {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px; margin-top: 11px;
-    font-size: 11px; letter-spacing: 0.13em; color: var(--muted);
-  }
-  .readouts div { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-  .readouts b { font-size: 14.5px; letter-spacing: 0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
-  .readouts .score { grid-column: 1 / -1; margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(105,242,255,0.18); }
-  .readouts .score b { color: var(--sand); font-size: 17px; }
-
-  /* Centre message */
-  #banner {
-    position: absolute; top: 92px; left: 50%; transform: translateX(-50%);
-    padding: 8px 20px; border-radius: 3px; background: rgba(4, 26, 34, 0.62);
-    border-top: 1px solid rgba(105, 242, 255, 0.5); border-bottom: 1px solid rgba(105, 242, 255, 0.5);
-    font-size: 19px; font-weight: 600; letter-spacing: 0.08em; text-align: center;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.55); white-space: nowrap; opacity: 0;
-    transition: opacity 0.18s ease;
-  }
-  #banner.show { opacity: 1; }
-
-  /* Crosshair */
-  #crosshair { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; transform: translate(-50%, -50%); opacity: 0.9; }
-  #crosshair::before, #crosshair::after {
-    content: ""; position: absolute; background: rgba(255,255,255,0.9); box-shadow: 0 0 4px rgba(0,0,0,0.8);
-  }
-  #crosshair::before { left: 9px; top: 2px; width: 2px; height: 16px; }
-  #crosshair::after { top: 9px; left: 2px; height: 2px; width: 16px; }
-
-  /* Objective */
-  #objective {
-    position: absolute; right: 22px; top: 22px; max-width: 290px; padding: 10px 14px;
-    background: var(--deep); border: 1px solid var(--line); border-radius: 10px;
-    font-size: 12px; line-height: 1.5; color: var(--muted);
-  }
-  #objective span { display: block; font-size: 9.5px; letter-spacing: 0.3em; color: var(--cyan); margin-bottom: 3px; }
-  #objective p { margin: 0; color: var(--ink); }
-
-  /* Hotbar */
+  #vitals .big small { font-size: 13px; font-weight: 500; letter-spacing: 0.04em; color: #8fd7cb; }
+  #vitals .warn { color: #ffb08a; }
+  #scorebox { top: 16px; right: 16px; text-align: right; min-width: 150px; }
+  #scorebox .num { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; color: #ffe8a8; }
+  #scorebox .cap { font-size: 11px; letter-spacing: 0.18em; color: #8fd7cb; }
+  #scorebox .small { font-size: 12px; color: #cfefe8; margin-top: 4px; }
   #hotbar {
-    position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
-    display: flex; gap: 8px; align-items: flex-end;
+    position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+    display: flex; gap: 8px;
   }
   .slot {
-    position: relative; width: 62px; height: 62px; padding: 8px;
-    background: rgba(5, 28, 38, 0.78); border: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 8px; display: flex; align-items: flex-end; justify-content: center;
-    transition: transform 0.12s ease, border-color 0.12s ease;
+    width: 64px; padding: 6px 4px 5px; text-align: center;
+    background: rgba(5, 34, 42, 0.7); border: 1px solid rgba(140, 220, 210, 0.28);
+    border-radius: 8px; font-size: 10px; letter-spacing: 0.04em; color: #cfefe8;
   }
-  .slot .swatch {
-    position: absolute; inset: 10px; border-radius: 3px;
-    box-shadow: inset 0 0 0 1px rgba(0,0,0,0.35), inset 0 8px 12px rgba(255,255,255,0.14);
+  .slot .swatch { width: 26px; height: 26px; margin: 0 auto 4px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, 0.25); }
+  .slot .key { color: #8fd7cb; font-weight: 700; }
+  .slot.active { border-color: #7ff5dc; box-shadow: 0 0 12px rgba(76, 235, 205, 0.45); background: rgba(12, 62, 68, 0.88); }
+  #crosshair {
+    position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
+    transform: translate(-50%, -50%); opacity: 0.85;
   }
-  .slot .key {
-    position: absolute; top: 3px; left: 6px; font-size: 9.5px; color: var(--muted);
-    font-weight: 700; letter-spacing: 0.05em;
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(240, 255, 250, 0.9);
   }
-  .slot.sel {
-    transform: translateY(-6px); border-color: var(--cyan);
-    box-shadow: 0 0 0 1px rgba(105,242,255,0.5), 0 8px 22px rgba(0,0,0,0.35);
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after { top: 8px; left: 0; height: 2px; width: 18px; }
+  #banner {
+    position: absolute; left: 50%; top: 21%; transform: translate(-50%, -10px);
+    text-align: center; opacity: 0; transition: opacity 0.45s ease, transform 0.45s ease;
+    pointer-events: none;
   }
-  #held-name {
-    position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
-    font-size: 11px; letter-spacing: 0.18em; color: var(--ink); text-shadow: 0 1px 4px #000;
+  #banner.show { opacity: 1; transform: translate(-50%, 0); }
+  #banner .k {
+    font-size: 13px; letter-spacing: 0.42em; color: #9ff5e2; margin-bottom: 2px;
   }
-
-  /* Controls strip */
-  #controls {
-    position: absolute; left: 22px; bottom: 24px; font-size: 10.5px; line-height: 1.8;
-    color: rgba(214, 240, 242, 0.72); letter-spacing: 0.06em; text-shadow: 0 1px 3px rgba(0,0,0,0.6);
+  #banner .t {
+    font-size: 46px; font-weight: 900; letter-spacing: 0.12em; color: #f6fffb;
+    text-shadow: 0 0 26px rgba(72, 255, 214, 0.65), 0 4px 0 rgba(2, 30, 36, 0.45);
   }
-  #controls b { color: var(--ink); font-weight: 600; }
-
-  /* Underwater tint */
-  #tint {
-    position: absolute; inset: 0; opacity: 0; transition: opacity 0.25s ease;
-    background: radial-gradient(ellipse at center, rgba(12, 92, 116, 0.18), rgba(4, 42, 58, 0.62));
+  #banner .s { font-size: 15px; color: #d9fff5; letter-spacing: 0.05em; margin-top: 2px; }
+  #prompt {
+    position: absolute; left: 50%; bottom: 108px; transform: translateX(-50%);
+    background: rgba(4, 30, 38, 0.82); border: 1px solid rgba(255, 226, 150, 0.45);
+    color: #ffe9b0; padding: 8px 16px; border-radius: 999px; font-size: 14px;
+    letter-spacing: 0.04em; opacity: 0; transition: opacity 0.2s ease;
   }
-  #tint.on { opacity: 1; }
-
-  /* Overlay screens */
-  #overlay {
-    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-    padding: 40px; opacity: 0; transition: opacity 0.2s ease;
+  #prompt.show { opacity: 1; }
+  #toasts { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .toast {
+    background: rgba(5, 40, 44, 0.85); border-left: 3px solid var(--teal);
+    padding: 7px 14px; border-radius: 6px; font-size: 13px; color: #d6fff4;
+    animation: rise 2.6s ease forwards;
   }
-  #overlay.show { opacity: 1; }
-  #overlay[data-mode="won"], #overlay[data-mode="lost"] { align-items: flex-end; padding-bottom: 54px; }
-  #card {
-    width: 660px; max-width: 92vw; padding: 26px 30px 22px; text-align: left;
-    background: linear-gradient(165deg, rgba(6, 34, 44, 0.94), rgba(4, 22, 30, 0.9));
-    border: 1px solid var(--line); border-radius: 14px;
-    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+  @keyframes rise { 0% { opacity: 0; transform: translateY(8px); } 12% { opacity: 1; transform: none; } 75% { opacity: 1; } 100% { opacity: 0; } }
+  .screen {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 32%, rgba(8, 56, 66, 0.35), rgba(3, 20, 28, 0.72));
+    pointer-events: auto; z-index: 10;
   }
-  #overlay[data-mode="title"] #card { width: 720px; text-align: center; }
-  #eyebrow { margin: 0 0 6px; font-size: 10.5px; letter-spacing: 0.34em; color: var(--cyan); font-weight: 700; }
-  #overlay-title { margin: 0; font-size: 46px; line-height: 1.02; letter-spacing: 0.02em; }
-  #overlay[data-mode="title"] #overlay-title { font-size: 62px; letter-spacing: 0.08em; }
-  #overlay-body { margin: 12px 0 0; font-size: 14px; line-height: 1.65; color: #cfe8ea; white-space: pre-line; }
-  #overlay[data-mode="title"] #overlay-body { font-size: 14.5px; }
-  #overlay-hint {
-    margin: 18px 0 0; padding-top: 12px; border-top: 1px solid rgba(105,242,255,0.18);
-    font-size: 12px; letter-spacing: 0.12em; color: var(--sand); font-weight: 600;
+  .screen.hidden { display: none; }
+  .card {
+    width: min(680px, 90vw); padding: 30px 36px;
+    background: rgba(4, 32, 40, 0.9);
+    border: 1px solid rgba(112, 234, 210, 0.3);
+    border-radius: 18px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+    text-align: center;
   }
-  #overlay[data-mode="title"] #overlay-hint { font-size: 13px; letter-spacing: 0.18em; }
-  /* Screenshot scenes are painted at once, so no CSS transition may be caught halfway. */
-  html.shot *, html.shot *::before, html.shot *::after {
-    transition: none !important; animation: none !important;
+  .card h1 {
+    margin: 0; font-size: clamp(42px, 7vw, 68px); letter-spacing: 0.14em; font-weight: 900;
+    background: linear-gradient(180deg, #f6fff9 30%, #74eed6 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 0 40px rgba(70, 240, 210, 0.25);
   }
+  .card h2 { margin: 0 0 6px; font-size: 30px; letter-spacing: 0.08em; }
+  .card .tag { color: #9be8da; letter-spacing: 0.28em; font-size: 12px; margin: 6px 0 18px; }
+  .card p { color: #cfefe8; line-height: 1.6; font-size: 14px; margin: 8px 0; }
+  .card .keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 20px; text-align: left; margin: 16px auto; max-width: 520px; font-size: 13px; color: #bfe9e0; }
+  .card .keys b { color: #ffe6a6; font-weight: 700; }
+  .card button {
+    margin-top: 10px; padding: 13px 34px; font: inherit; font-size: 16px; font-weight: 800;
+    letter-spacing: 0.16em; color: #04282a; background: linear-gradient(180deg, #a7ffe8, #37d6ba);
+    border: 0; border-radius: 10px; cursor: pointer;
+    box-shadow: 0 10px 26px rgba(30, 214, 180, 0.35);
+  }
+  .card button:hover { filter: brightness(1.08); }
+  .card .hint { font-size: 12px; color: #86c8bd; margin-top: 12px; letter-spacing: 0.04em; }
+  .stats { display: flex; justify-content: center; gap: 26px; margin: 18px 0 6px; flex-wrap: wrap; }
+  .stats div { min-width: 90px; }
+  .stats .v { font-size: 26px; font-weight: 800; color: #ffe6a6; font-variant-numeric: tabular-nums; }
+  .stats .l { font-size: 11px; letter-spacing: 0.16em; color: #8fd7cb; }
+  .why { color: #ffb08a !important; font-size: 15px !important; }
+  #pauseScreen .card, #winScreen .card, #loseScreen .card { width: min(580px, 90vw); }
+  #winScreen { justify-content: flex-start; padding-left: 4vw; }
+  #winScreen .card { background: rgba(4, 32, 40, 0.94); }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Rising Tide: a voxel island world against a rising sea"></canvas>
+<canvas id="view"></canvas>
+<div id="vignette"></div>
+<div id="tint"></div>
 
 <div id="hud">
-  <section id="status" aria-label="Tide status">
-    <div class="brand"><i></i>RISING TIDE</div>
-    <div class="waveline"><strong id="wave">WAVE 1/5</strong><span id="next">next wave 60s</span></div>
-    <div id="tidebar"><i id="tidefill"></i></div>
-    <div class="readouts">
-      <div><span>SEA LEVEL</span><b id="water">3</b></div>
-      <div><span>TOWER</span><b id="height">0/20</b></div>
-      <div><span>CRYSTALS</span><b id="crystals">0/3</b></div>
-      <div><span>BLOCKS</span><b id="blocks">0</b></div>
-      <div class="score"><span>SCORE</span><b id="score">0</b></div>
-    </div>
-  </section>
-
-  <div id="banner"></div>
-  <div id="crosshair"></div>
-
-  <div id="objective">
-    <span>NEXT</span>
-    <p id="objective-text">Collect 3 Tide Crystals</p>
+  <div id="vitals" class="panel">
+    <div class="big">WAVE <span id="waveNum">1</span><small>/5</small></div>
+    <div class="line"><span>Next tide</span><b id="waveTimer">60s</b></div>
+    <div class="line"><span>Water level</span><b id="waterLevel">4</b></div>
+    <div class="line"><span>Height</span><b id="heightNow">0</b></div>
+    <div class="line"><span>Tide Crystals</span><b id="crystalCount">0/3</b></div>
+    <div class="line"><span>Blocks placed</span><b id="blocksPlaced">0</b></div>
   </div>
-
+  <div id="scorebox" class="panel">
+    <div class="cap">SCORE</div>
+    <div class="num" id="score">0</div>
+    <div class="small" id="beaconState">Beacon: dark</div>
+  </div>
   <div id="hotbar"></div>
-  <div id="controls">
-    <b>WASD</b> walk · <b>Space</b> jump / swim up · <b>Shift</b> dive<br>
-    <b>Left click</b> mine · <b>Right click</b> place · <b>1–5</b> blocks · <b>P</b> pause
-  </div>
+  <div id="crosshair"></div>
+  <div id="banner"><div class="k">THE TIDE RISES</div><div class="t" id="bannerTitle">WAVE 2</div><div class="s" id="bannerSub">+2 blocks of sea</div></div>
+  <div id="prompt"></div>
+  <div id="toasts"></div>
+</div>
 
-  <div id="tint"></div>
-
-  <div id="overlay" data-mode="title">
-    <div id="card">
-      <p id="eyebrow"></p>
-      <h1 id="overlay-title"></h1>
-      <p id="overlay-body"></p>
-      <p id="overlay-hint"></p>
+<div id="titleScreen" class="screen">
+  <div class="card">
+    <h1>RISING TIDE</h1>
+    <div class="tag">A VOXEL ARCHIPELAGO AGAINST THE SEA</div>
+    <p>Every minute the sea climbs two blocks. Gather the three <b>Tide Crystals</b>, raise a tower twenty blocks tall, and light the <b>Beacon</b> before the fifth wave swallows the islands.</p>
+    <div class="keys">
+      <span><b>WASD</b> walk</span><span><b>SPACE</b> jump / swim up</span>
+      <span><b>LEFT CLICK</b> mine</span><span><b>RIGHT CLICK</b> place</span>
+      <span><b>1–4</b> choose block</span><span><b>E</b> light the Beacon</span>
+      <span><b>SHIFT</b> dive</span><span><b>ESC</b> pause · <b>M</b> sound</span>
     </div>
+    <button id="startBtn">BEGIN THE TIDE</button>
+    <div class="hint">Survive 5 waves. The water does not go back down.</div>
   </div>
 </div>
 
-<script src="./vendor/three.min.js"></script>
+<div id="pauseScreen" class="screen hidden">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <p>The tide is patient.</p>
+    <button id="resumeBtn">RESUME</button>
+    <div class="hint">Press ESC to resume · R restarts the run</div>
+  </div>
+</div>
+
+<div id="winScreen" class="screen hidden">
+  <div class="card">
+    <h2>THE BEACON BURNS</h2>
+    <p>Five waves, one tower, and a light the sea could not reach.</p>
+    <div class="stats">
+      <div><div class="v" id="winScore">0</div><div class="l">SCORE</div></div>
+      <div><div class="v" id="winHeight">0</div><div class="l">HEIGHT</div></div>
+      <div><div class="v" id="winBlocks">0</div><div class="l">BLOCKS</div></div>
+      <div><div class="v" id="winTime">0:00</div><div class="l">RUN TIME</div></div>
+    </div>
+    <button id="winRestart">SAIL AGAIN</button>
+  </div>
+</div>
+
+<div id="loseScreen" class="screen hidden">
+  <div class="card">
+    <h2 id="loseTitle">THE SEA WON</h2>
+    <p class="why" id="loseReason">The water reached your head.</p>
+    <div class="stats">
+      <div><div class="v" id="loseScore">0</div><div class="l">SCORE</div></div>
+      <div><div class="v" id="loseWave">1</div><div class="l">WAVE</div></div>
+      <div><div class="v" id="loseCrystals">0/3</div><div class="l">CRYSTALS</div></div>
+    </div>
+    <button id="loseRestart">TRY AGAIN</button>
+  </div>
+</div>
+
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

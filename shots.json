@@ -1,18 +1,6 @@
 [
-  {
-    "name": "1-hero.jpg",
-    "query": "?shot=hero&seed=7"
-  },
-  {
-    "name": "2-wave.jpg",
-    "query": "?shot=wave&seed=7"
-  },
-  {
-    "name": "3-crystal.jpg",
-    "query": "?shot=crystal&seed=7"
-  },
-  {
-    "name": "4-beacon.jpg",
-    "query": "?shot=beacon&seed=7"
-  }
+  { "name": "1-hero.jpg", "query": "?shot=hero&seed=7", "note": "WAVE 4 at water 10: drowned low island, built tower with the Beacon, crystal still glowing, full HUD" },
+  { "name": "2-wave.jpg", "query": "?shot=wave&seed=7", "note": "WAVE 3 arriving: the sea at 8 over the low island while a new pillar goes up" },
+  { "name": "3-crystal.jpg", "query": "?shot=crystal&seed=7", "note": "Tide Crystal on Crown, close up with the crosshair on it" },
+  { "name": "4-beacon.jpg", "query": "?shot=beacon&seed=7", "note": "Win screen over the lit Beacon at height 20, water at 14" }
 ]
